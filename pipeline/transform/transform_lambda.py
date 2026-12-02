@@ -39,6 +39,14 @@ def transform(rows: list[dict]) -> pd.DataFrame:
         ])
 
     df["value"] = pd.to_numeric(df["value"], errors="coerce")
+
+    # EIA's API returns a literal 0 for the day-ahead forecast once a period
+    # ages past being genuinely "day-ahead", rather than omitting the row.
+    # A whole utility region never legitimately forecasts exactly 0 MWh, so
+    # treat that sentinel as missing data too, same as any other invalid
+    # value -- it gets dropped below instead of recorded as a real forecast.
+    df.loc[(df["type"] == "DF") & (df["value"] == 0), "value"] = float("nan")
+
     df["period"] = pd.to_datetime(df["period"], format="%Y-%m-%dT%H", utc=True, errors="coerce")
 
     before = len(df)

@@ -1,0 +1,5 @@
+streamlit
+plotly
+pandas
+boto3
+pg8000

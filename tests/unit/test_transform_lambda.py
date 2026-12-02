@@ -123,6 +123,30 @@ def test_transform_only_forecast_present_no_actual_yet():
     assert "forecast_error_mwh" not in out.columns
 
 
+def test_transform_drops_sentinel_zero_forecast():
+    """Invalid data: EIA's API returns a literal 0 for the day-ahead
+    forecast once a period is no longer genuinely day-ahead, rather than
+    omitting it. A whole utility region never legitimately forecasts
+    exactly 0 MWh, so this sentinel should be dropped like any other
+    invalid value -- not recorded as a real forecast."""
+    rows = [make_row(type_="D", value="18000"), make_row(type_="DF", value="0")]
+    out = transform_lambda.transform(rows)
+    assert len(out) == 1
+    assert out.iloc[0]["demand_actual_mwh"] == 18000.0
+    assert "demand_forecast_mwh" not in out.columns
+
+
+def test_transform_keeps_zero_actual_demand():
+    """A literal 0 is only treated as a sentinel for the forecast type
+    (DF) -- an actual (D) reading of exactly 0 is left alone, since the
+    sentinel behavior is specific to EIA's forecast series."""
+    rows = [make_row(type_="D", value="0"), make_row(type_="DF", value="95")]
+    out = transform_lambda.transform(rows)
+    assert len(out) == 1
+    assert out.iloc[0]["demand_actual_mwh"] == 0.0
+    assert out.iloc[0]["demand_forecast_mwh"] == 95.0
+
+
 def test_transform_empty_rows_list_returns_empty_dataframe():
     """Edge case: extract produced zero rows. transform() now returns a
     clean, correctly-shaped empty result instead of raising KeyError."""
