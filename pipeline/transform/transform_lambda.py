@@ -29,9 +29,17 @@ def load_raw_rows(bucket: str, key: str) -> list[dict]:
 
 def transform(rows: list[dict]) -> pd.DataFrame:
     df = pd.DataFrame(rows)
+    if df.empty:
+        # No rows to transform (e.g. extract found nothing in the window).
+        # Return a clean, correctly-shaped empty result instead of letting
+        # the column lookups below raise KeyError on a columnless frame.
+        return pd.DataFrame(columns=[
+            "period", "respondent", "respondent-name",
+            "demand_actual_mwh", "demand_forecast_mwh", "forecast_error_mwh",
+        ])
 
     df["value"] = pd.to_numeric(df["value"], errors="coerce")
-    df["period"] = pd.to_datetime(df["period"], format="%Y-%m-%dT%H", utc=True)
+    df["period"] = pd.to_datetime(df["period"], format="%Y-%m-%dT%H", utc=True, errors="coerce")
 
     before = len(df)
     df = df.dropna(subset=["value", "period", "respondent", "type"])
