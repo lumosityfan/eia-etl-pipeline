@@ -16,8 +16,10 @@ DB_USER = os.environ["DB_USER"]
 AWS_REGION = os.environ["AWS_REGION"]
 SNS_TOPIC_ARN = os.environ["SNS_TOPIC_ARN"]
 
-UPSERT_SQL = """
-INSERT INTO demand_readings
+DB_TABLE = os.environ.get("DB_TABLE", "demand_readings")
+
+UPSERT_SQL = f"""
+INSERT INTO {DB_TABLE}
     (period, respondent, respondent_name, demand_actual_mwh, demand_forecast_mwh, forecast_error_mwh)
 VALUES
     (:period, :respondent, :respondent_name, :demand_actual_mwh, :demand_forecast_mwh, :forecast_error_mwh)
@@ -67,18 +69,33 @@ def get_connection():
     )
 
 def upsert_rows(conn, df: pd.DataFrame) -> int:
+    """Upsert every row in a single transaction.
+
+    pg8000's native interface auto-commits each statement unless the
+    work is explicitly bracketed in BEGIN/COMMIT. Without that, a
+    failure partway through the loop would leave some rows committed
+    and others not -- a rerun (whether it's the first load or a later
+    update) should always start from a clean, all-or-nothing state.
+    """
     count = 0
-    for row in df.to_dict(orient="records"):
-        conn.run(
-            UPSERT_SQL,
-            period=row["period"].to_pydatetime(),
-            respondent=row["respondent"],
-            respondent_name=row.get("respondent-name"),
-            demand_actual_mwh=None if pd.isna(row.get("demand_actual_mwh")) else float(row["demand_actual_mwh"]),
-            demand_forecast_mwh=None if pd.isna(row.get("demand_forecast_mwh")) else float(row["demand_forecast_mwh"]),
-            forecast_error_mwh=None if pd.isna(row.get("forecast_error_mwh")) else float(row["forecast_error_mwh"]),
-        )
-        count += 1
+    conn.run("BEGIN")
+    try:
+        for row in df.to_dict(orient="records"):
+            conn.run(
+                UPSERT_SQL,
+                period=row["period"].to_pydatetime(),
+                respondent=row["respondent"],
+                respondent_name=row.get("respondent-name"),
+                demand_actual_mwh=None if pd.isna(row.get("demand_actual_mwh")) else float(row["demand_actual_mwh"]),
+                demand_forecast_mwh=None if pd.isna(row.get("demand_forecast_mwh")) else float(row["demand_forecast_mwh"]),
+                forecast_error_mwh=None if pd.isna(row.get("forecast_error_mwh")) else float(row["forecast_error_mwh"]),
+            )
+            count += 1
+    except Exception:
+        conn.run("ROLLBACK")
+        raise
+    else:
+        conn.run("COMMIT")
     return count
 
 def lambda_handler(event, context):
