@@ -59,7 +59,12 @@ module "load_lambda_function" {
   description   = "Load Lambda function"
   handler       = "load_lambda.lambda_handler"
   runtime       = "python3.12"
-  source_path   = "../pipeline/load"
+  source_path = [
+    {
+      path             = "../pipeline/load"
+      pip_requirements = false
+    }
+  ]
   timeout       = 60
   memory_size   = 512
 
